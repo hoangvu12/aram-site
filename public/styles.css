@@ -492,11 +492,6 @@ a.champion:hover {
   gap: 16px;
 }
 
-.section h2.label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--muted);
-}
 
 
 .tabs {
@@ -865,16 +860,20 @@ a.champion:hover {
 }
 
 .table thead th {
-  padding: 0 0 6px;
+  padding: 0 0 10px;
   font-size: 13px;
   font-weight: 400;
   color: var(--faint);
   text-align: right;
+  vertical-align: bottom;
   white-space: nowrap;
 }
 
-.table thead th:first-child {
+.table thead .table__title {
+  font-weight: 500;
+  color: var(--muted);
   text-align: left;
+  white-space: normal;
 }
 
 .table tbody th,
@@ -916,8 +915,4 @@ a.champion:hover {
   border-radius: 2px;
   vertical-align: middle;
   background: linear-gradient(to right, var(--muted) calc(var(--fill) * 100%), var(--line) 0);
-}
-
-.footer {
-  font-size: 13px;
 }

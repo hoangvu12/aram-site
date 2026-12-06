@@ -1,5 +1,3 @@
-const SITE = "https://playaram.gg";
-
 export interface Lookups {
   version: string;
   championIds: Record<string, string>;
@@ -512,7 +510,6 @@ export async function parseChampion(page: Response, slug: string, lookups: Looku
 
   return {
     slug,
-    source: `${SITE}/tuong/${slug}`,
     id,
     name,
     tier: head.tier,
@@ -636,7 +633,6 @@ export async function parseTierList(page: Response, lookups: Lookups) {
   if (!tiers.length) throw new Error("tier list has no tiers");
 
   return {
-    source: `${SITE}/tuong`,
     patch: metaByLabel["Phiên bản"].text,
     updated: metaByLabel["Cập nhật"].datetime,
     games: count(metaByLabel["Số trận"].text),

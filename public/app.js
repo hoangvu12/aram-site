@@ -329,11 +329,10 @@ function table(c, key, winRate) {
   const maxPick = Math.max(...rows.map((r) => r.pickRate));
   return `
     <section class="section" aria-labelledby="${key}-title">
-      <h2 id="${key}-title" class="label">${esc(text.sections[key])}</h2>
       <table class="table">
         <thead>
           <tr>
-            <th scope="col"><span class="visually-hidden">${esc(text.sections[key])}</span></th>
+            <th scope="col" id="${key}-title" class="table__title">${esc(text.sections[key])}</th>
             <th scope="col">${esc(text.winRate)}</th>
             <th scope="col">${esc(text.pickRate)}</th>
           </tr>
@@ -400,8 +399,7 @@ function renderChampion(c) {
         ${table(c, "spells", winRate)}
         ${table(c, "items", winRate)}
       </aside>
-    </div>
-    <footer class="footer muted"><a href="${c.source}">playaram.gg</a></footer>`;
+    </div>`;
   wireTabs();
   const art = app.querySelector(".backdrop__art");
   if (art.complete) art.classList.add("is-loaded");
