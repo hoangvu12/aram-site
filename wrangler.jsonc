@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aram-site",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "account_id": "8d6686f5eb647f5bd957da17324fe556",
+  "assets": {
+    "directory": "./public",
+    "run_worker_first": ["/api/*"]
+  },
+  "routes": [{ "pattern": "aram.nguyenvu.dev", "custom_domain": true }],
+  "observability": { "enabled": true }
+}
