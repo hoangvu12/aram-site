@@ -651,3 +651,60 @@ export async function parseTierList(page: Response, lookups: Lookups) {
     tiers,
   };
 }
+
+type TierAugment = Icon & { name: string; rarity: string; tier: string } & Stats;
+
+export async function parseAugmentTierList(page: Response, lookups: Lookups) {
+  const rewriter = new HTMLRewriter();
+  let searchPlaceholder = "";
+  const rarities: Record<string, string> = {};
+  let rarity: string | null = null;
+  let tier = "";
+  const augments: TierAugment[] = [];
+  let card: TierAugment | null = null;
+
+  rewriter
+    .on("[data-cores-search]", {
+      element(el) {
+        searchPlaceholder = attr(el, "placeholder");
+      },
+    })
+    .on("[data-cores-rarity]", {
+      element(el) {
+        rarity = attr(el, "data-cores-rarity") || null;
+      },
+    })
+    .on("[data-cores-rarity]", text((value) => rarity && (rarities[rarity] = value)))
+    .on("[data-cores-block] .sp__band-badge", text((value) => (tier = value)))
+    .on("[data-core-name]", {
+      element(el) {
+        const own: TierAugment = {
+          kind: "asset",
+          id: "",
+          name: "",
+          rarity: attr(el, "data-core-rarity"),
+          tier,
+          winRate: NaN,
+          pickRate: NaN,
+        };
+        augments.push(own);
+        card = own;
+        el.onEndTag(() => {
+          card = null;
+        });
+      },
+    })
+    .on("[data-core-name] img", {
+      element(el) {
+        if (card) Object.assign(card, iconOf(attr(el, "src"), lookups));
+      },
+    })
+    .on(".core-card__name", text((value) => card && (card.name = value)))
+    .on(".core-card__wr", text((value) => card && (card.winRate = pct(value))))
+    .on(".core-card__pick", text((value) => card && (card.pickRate = pct(value))));
+
+  await rewriter.transform(page).arrayBuffer();
+
+  if (!augments.length) throw new Error("augment tier list has no augments");
+  return { text: { searchPlaceholder, rarities }, augments };
+}

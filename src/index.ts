@@ -1,4 +1,4 @@
-import { buildLookups, parseChampion, parseTierList, type Lookups } from "./extract";
+import { buildLookups, parseAugmentTierList, parseChampion, parseTierList, type Lookups } from "./extract";
 
 const PLAYARAM = "https://playaram.gg";
 const DDRAGON = "https://ddragon.leagueoflegends.com";
@@ -87,6 +87,15 @@ function champion(slug: string, ctx: ExecutionContext) {
   );
 }
 
+function augments(ctx: ExecutionContext) {
+  return staleWhileRevalidate(
+    "augments",
+    HOUR,
+    async () => parseAugmentTierList(await upstream(`${PLAYARAM}/loi-aram-hon-loan`), await lookups(ctx)),
+    ctx,
+  );
+}
+
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "cache-control": "public, max-age=60" } });
 }
@@ -96,6 +105,7 @@ export default {
     const { pathname } = new URL(request.url);
     try {
       if (pathname === "/api/tier-list") return json(await tierList(ctx));
+      if (pathname === "/api/augments") return json(await augments(ctx));
       const slug = /^\/api\/champions\/([a-z0-9]+)$/.exec(pathname)?.[1];
       if (slug) {
         const known = (await tierList(ctx)).tiers.some((t) => t.champions.some((c) => c.slug === slug));

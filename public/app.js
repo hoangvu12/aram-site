@@ -1,6 +1,10 @@
 const CDRAGON = "https://raw.communitydragon.org/latest/game/assets";
 
+const TIER_ORDER = ["S+", "S", "A", "B", "C", "D"];
+const TAKEN_KEY = "aram:taken";
+
 let tierList = null;
+let augmentList = null;
 const champions = new Map();
 
 const winPercent = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -222,7 +226,7 @@ function augmentsSection(c, winRate) {
   const columns = groups.map(
     ([rarity, g]) => `
       <div class="rarity">
-        <h3 class="rarity__title rarity__title--${rarity}">${esc(g.title)}</h3>
+        <h3 class="rarity__title rarity--${rarity}">${esc(g.title)}</h3>
         <ol class="ranked">
           ${g.list
             .map(
@@ -247,11 +251,11 @@ function augmentsSection(c, winRate) {
 function playstylesSection(c) {
   if (!c.playstyles.length) return "";
   const { text } = c;
-  const rows = c.playstyles.map((p) => {
+  const rows = c.playstyles.map((p, i) => {
     const lead = p.combos[0]?.augments.slice(0, 2) ?? [];
     return `
       <li>
-        <details class="playstyle">
+        <details class="playstyle" data-playstyle="${i}">
           <summary class="playstyle__head">
             ${tierBadge(p.tier)}
             <span class="stack">${lead.map((a) => icon(a, 28)).join("")}</span>
@@ -390,6 +394,7 @@ function renderChampion(c) {
     </header>
     <div class="layout">
       <div class="layout__main">
+        ${pickerSection()}
         ${buildsSection(c, winRate)}
         ${playstylesSection(c)}
         ${augmentsSection(c, winRate)}
@@ -401,9 +406,280 @@ function renderChampion(c) {
       </aside>
     </div>`;
   wireTabs();
+  wirePicker(c);
   const art = app.querySelector(".backdrop__art");
   if (art.complete) art.classList.add("is-loaded");
   else art.addEventListener("load", () => art.classList.add("is-loaded"), { once: true });
+}
+
+function fold(text) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gi, "d").toLowerCase();
+}
+
+function loadTaken(slug) {
+  const saved = JSON.parse(localStorage.getItem(TAKEN_KEY) ?? "null");
+  return saved?.slug === slug ? saved.names : [];
+}
+
+function saveTaken(slug, names) {
+  localStorage.setItem(TAKEN_KEY, JSON.stringify({ slug, names }));
+}
+
+function pickerSection() {
+  const placeholder = esc(augmentList.text.searchPlaceholder);
+  return `
+    <section class="picker" aria-label="${placeholder}" data-picker>
+      <div class="picker__field">
+        <input type="text" role="combobox" aria-expanded="false" aria-controls="picker-options" aria-autocomplete="list"
+          autocomplete="off" spellcheck="false" placeholder="${placeholder}" data-picker-input />
+        <kbd class="picker__shortcut" aria-hidden="true">/</kbd>
+        <ul role="listbox" id="picker-options" class="picker__options" data-picker-options hidden></ul>
+      </div>
+      <div data-picker-offers></div>
+      <div data-picker-taken></div>
+      <div data-picker-match></div>
+    </section>`;
+}
+
+function wirePicker(c) {
+  const root = app.querySelector("[data-picker]");
+  const input = root.querySelector("[data-picker-input]");
+  const options = root.querySelector("[data-picker-options]");
+  const winRate = winRateFor(c);
+  const { rarities } = augmentList.text;
+  const byName = new Map(augmentList.augments.map((a) => [a.name, a]));
+  const searchable = augmentList.augments.map((a) => ({ a, folded: fold(a.name) }));
+  const champStats = new Map(
+    Object.values(c.augments).flatMap((g) => g.list.map((a, i) => [a.name, { winRate: a.winRate, rank: i + 1 }])),
+  );
+  const combos = c.playstyles.flatMap((p) => p.combos.map((combo) => ({ combo, names: combo.name.split(" + ") })));
+
+  let offers = [];
+  let taken = loadTaken(c.slug);
+  let suggestions = [];
+  let active = 0;
+
+  const hintsFor = (name) =>
+    combos
+      .filter((k) => k.names.includes(name))
+      .map((k) => ({
+        tier: k.combo.tier,
+        partners: k.names.filter((n) => n !== name),
+        complete: k.names.every((n) => n === name || taken.includes(n)),
+      }));
+
+  const assess = (name) => {
+    const hints = hintsFor(name);
+    return { name, augment: byName.get(name), stat: champStats.get(name), hints, complete: hints.some((h) => h.complete) };
+  };
+
+  const better = (x, y) =>
+    y.complete - x.complete ||
+    !!y.stat - !!x.stat ||
+    (y.stat?.winRate ?? 0) - (x.stat?.winRate ?? 0) ||
+    TIER_ORDER.indexOf(x.augment.tier) - TIER_ORDER.indexOf(y.augment.tier) ||
+    y.augment.winRate - x.augment.winRate;
+
+  const hintHtml = (h) => `
+    <span class="hint${h.complete ? " hint--complete" : ""}">
+      ${h.tier ? tierBadge(h.tier) : ""}
+      ${h.partners.map((n) => `<span class="hint__partner">${icon(byName.get(n), 16)}${esc(n)}</span>`).join("")}
+    </span>`;
+
+  const championCell = ({ augment, stat }) => {
+    const title = `${rarities[augment.rarity]} · ${c.name}`;
+    return stat
+      ? `<span class="offer__wr" title="#${stat.rank} ${esc(title)}">${winRate(stat.winRate)}<span class="offer__rank">#${stat.rank}</span></span>`
+      : `<span class="offer__wr offer__none" title="${esc(title)}">—</span>`;
+  };
+
+  const renderOffers = () => {
+    const box = root.querySelector("[data-picker-offers]");
+    if (!offers.length) {
+      box.innerHTML = "";
+      return;
+    }
+    const rows = offers.map(assess).sort(better);
+    box.innerHTML = `
+      <div class="offers">
+        <div class="offer offer--head" aria-hidden="true">
+          <span class="offer__span"></span>
+          <span class="offer__all">Tất cả</span>
+          <span class="offer__wr">${esc(c.name)}</span>
+        </div>
+        ${rows
+          .map(
+            (r, i) => `
+            <div class="offer${i === 0 && rows.length > 1 ? " offer--best" : ""}">
+              ${icon(r.augment, 32)}
+              <span class="offer__main">
+                <span class="offer__name">${esc(r.name)}</span>
+                ${r.hints.map(hintHtml).join("")}
+              </span>
+              <span class="offer__all">${tierBadge(r.augment.tier)}<span class="offer__global">${winPercent.format(r.augment.winRate)}%</span></span>
+              ${championCell(r)}
+              <span class="offer__actions">
+                <button type="button" class="chip chip--outline pressable" data-pick="${esc(r.name)}">Chọn</button>
+                <button type="button" class="offer__remove pressable" data-remove="${esc(r.name)}" aria-label="Bỏ ${esc(r.name)}">×</button>
+              </span>
+            </div>`,
+          )
+          .join("")}
+      </div>`;
+  };
+
+  const renderTaken = () => {
+    const box = root.querySelector("[data-picker-taken]");
+    box.innerHTML = taken.length
+      ? `
+        <div class="taken">
+          <span class="taken__label">Đã chọn</span>
+          <ul class="taken__list">
+            ${taken
+              .map(
+                (n) => `
+                <li class="taken__chip">
+                  ${icon(byName.get(n), 20)}<span>${esc(n)}</span>
+                  <button type="button" class="offer__remove pressable" data-untake="${esc(n)}" aria-label="Bỏ ${esc(n)}">×</button>
+                </li>`,
+              )
+              .join("")}
+          </ul>
+          <button type="button" class="chip pressable" data-reset>Ván mới</button>
+        </div>`
+      : "";
+  };
+
+  const renderMatch = () => {
+    const box = root.querySelector("[data-picker-match]");
+    const scored = c.playstyles
+      .map((p, i) => ({ p, i, hits: new Set(p.combos.flatMap((k) => k.name.split(" + ")).filter((n) => taken.includes(n))).size }))
+      .filter((s) => s.hits)
+      .sort((x, y) => y.hits - x.hits);
+    const best = scored[0];
+    box.innerHTML = best
+      ? `
+        <div class="match">
+          <button type="button" class="match__head" data-open-playstyle="${best.i}">
+            ${tierBadge(best.p.tier)}<span>${esc(best.p.name)}</span>
+          </button>
+          ${
+            best.p.items.length
+              ? `<div class="group">
+                  <h4>${esc(c.text.recommendedItems)}</h4>
+                  <ul class="slots">${best.p.items.map((item) => slot(item)).join("")}</ul>
+                </div>`
+              : ""
+          }
+        </div>`
+      : "";
+  };
+
+  const renderSuggestions = () => {
+    options.hidden = !suggestions.length;
+    input.setAttribute("aria-expanded", String(!options.hidden));
+    options.innerHTML = suggestions
+      .map(
+        (a, i) => `
+        <li role="option" id="picker-option-${i}" class="option" aria-selected="${i === active}" data-option="${esc(a.name)}">
+          ${icon(a, 24)}
+          <span class="option__name rarity--${a.rarity}">${esc(a.name)}</span>
+          ${tierBadge(a.tier)}
+        </li>`,
+      )
+      .join("");
+    if (suggestions.length) input.setAttribute("aria-activedescendant", `picker-option-${active}`);
+    else input.removeAttribute("aria-activedescendant");
+  };
+
+  const render = () => {
+    renderOffers();
+    renderTaken();
+    renderMatch();
+  };
+
+  const search = () => {
+    const query = fold(input.value.trim());
+    const excluded = new Set([...offers, ...taken]);
+    const place = (s) => (s.folded.startsWith(query) ? 0 : s.folded.includes(` ${query}`) ? 1 : 2);
+    suggestions = query
+      ? searchable
+          .filter((s) => !excluded.has(s.a.name) && s.folded.includes(query))
+          .sort((x, y) => place(x) - place(y))
+          .slice(0, 8)
+          .map((s) => s.a)
+      : [];
+    active = 0;
+    renderSuggestions();
+  };
+
+  const offer = (name) => {
+    offers.push(name);
+    input.value = "";
+    search();
+    renderOffers();
+  };
+
+  const updateTaken = (names) => {
+    taken = names;
+    saveTaken(c.slug, taken);
+    render();
+  };
+
+  input.addEventListener("input", search);
+  input.addEventListener("blur", () => {
+    suggestions = [];
+    renderSuggestions();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!suggestions.length) return;
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + suggestions.length) % suggestions.length;
+      renderSuggestions();
+    } else if (e.key === "Enter" && suggestions.length) {
+      e.preventDefault();
+      offer(suggestions[active].name);
+    } else if (e.key === "Escape") {
+      input.value = "";
+      search();
+    } else if (e.key === "Backspace" && !input.value && offers.length) {
+      offers.pop();
+      renderOffers();
+    }
+  });
+  options.addEventListener("mousedown", (e) => {
+    const option = e.target.closest("[data-option]");
+    if (!option) return;
+    e.preventDefault();
+    offer(option.dataset.option);
+  });
+  root.addEventListener("click", (e) => {
+    const target = e.target.closest("button");
+    if (!target) return;
+    if (target.dataset.pick) {
+      offers = [];
+      updateTaken([...taken, target.dataset.pick]);
+      input.focus();
+    } else if (target.dataset.remove) {
+      offers = offers.filter((n) => n !== target.dataset.remove);
+      renderOffers();
+      input.focus();
+    } else if (target.dataset.untake) {
+      updateTaken(taken.filter((n) => n !== target.dataset.untake));
+    } else if (target.hasAttribute("data-reset")) {
+      offers = [];
+      updateTaken([]);
+      input.focus();
+    } else if (target.dataset.openPlaystyle) {
+      const details = app.querySelector(`[data-playstyle="${target.dataset.openPlaystyle}"]`);
+      details.open = true;
+      details.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+
+  render();
+  input.focus({ preventScroll: true });
 }
 
 function wireTabs() {
@@ -505,8 +781,11 @@ async function route() {
   app.setAttribute("aria-busy", "true");
   try {
     tierList ??= await getJson("/api/tier-list");
-    if (slug) renderChampion(await loadChampion(slug));
-    else renderTierList();
+    if (slug) {
+      const [champion, augments] = await Promise.all([loadChampion(slug), augmentList ?? getJson("/api/augments")]);
+      augmentList = augments;
+      renderChampion(champion);
+    } else renderTierList();
   } catch (err) {
     console.error(err);
     if (err.status === 404) location.hash = "#/";
@@ -518,5 +797,12 @@ async function route() {
 }
 
 window.addEventListener("hashchange", route);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.target.closest("input, textarea")) return;
+  const input = app.querySelector("[data-picker-input]");
+  if (!input) return;
+  e.preventDefault();
+  input.focus();
+});
 wireTruncationTooltip();
 route();
